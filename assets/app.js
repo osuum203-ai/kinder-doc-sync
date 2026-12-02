@@ -173,7 +173,8 @@
       if (!acts.length) return;
       var titles = acts.map(function (a) { return '‘' + a.title + '’'; }).join(', ');
       var details = acts.filter(function (a) { return a.detail; }).map(function (a) { return a.detail; });
-      guide.push(day + '요일에는 ' + titles + ' 놀이를 했어요.' + (details.length ? ' ' + details.join(' ') : ''));
+      var endsWithPlay = acts.every(function (a) { return /놀이$/.test(a.title); });
+      guide.push(day + '요일에는 ' + titles + (endsWithPlay ? ' 활동을 했어요.' : ' 놀이를 했어요.') + (details.length ? ' ' + details.join(' ') : ''));
       /* 활동마다 적어 둔 가정 연계 한 줄도 알림장 가정 연계 안내로 모은다 */
       acts.forEach(function (a) {
         if (a.home && homes.indexOf(a.home) < 0) homes.push(a.home);
