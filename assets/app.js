@@ -111,6 +111,22 @@
     var cw = state.meta.currentWeek;
     return weekKey(cw.year, cw.month, cw.week);
   }
+  /* 주차의 범위(예: 12.7~12.11)에서 요일별 실제 날짜를 계산한다 */
+  function weekDates(key) {
+    var wp = weekPlan(key);
+    var out = {};
+    if (!wp || !wp.range) return out;
+    var m = String(wp.range).match(/(\d{1,2})\.(\d{1,2})\s*[~\-]\s*(\d{1,2})\.(\d{1,2})/);
+    if (!m) return out;
+    var start = new Date(parseKey(key).year, Number(m[1]) - 1, Number(m[2]));
+    if (isNaN(start.getTime())) return out;
+    WEEK_DAYS.forEach(function (d, i) {
+      var dt = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i);
+      out[d] = (dt.getMonth() + 1) + '.' + dt.getDate();
+      out['iso' + d] = dt.getFullYear() + '-' + pad(dt.getMonth() + 1) + '-' + pad(dt.getDate());
+    });
+    return out;
+  }
   function ensureWeek(key) {
     if (!state.weekly[key]) {
       var p = parseKey(key);
@@ -123,7 +139,8 @@
         topic: wp.topic || '새 주제',
         goal: wp.goal || '',
         days: days,
-        homeLink: []
+        homeLink: [],
+        updatedAt: nowISO()
       };
       save();
     }
@@ -136,7 +153,9 @@
     state.meta.currentWeek = { year: state.meta.class.year || 2026, month: month, week: week };
     ui.annualMonth = month;
     save();
-    location.hash = '#/weekly';
+    /* 이미 주간계획안 화면이면 hash가 그대로라 hashchange가 오지 않으므로 직접 다시 그린다 */
+    if (location.hash === '#/weekly') route();
+    else location.hash = '#/weekly';
   }
   function noticeFor(key) {
     return state.notices.filter(function (n) { return n.weekKey === key; })[0] || null;
@@ -144,24 +163,36 @@
 
   /* ---------------- 서류 → 서류 변환 ---------------- */
   function generateNotice(key) {
-    ensureWeek(key).homeLink = ensureWeek(key).homeLink || [];
-    var wk = state.weekly[key];
+    var wk = ensureWeek(key);
     var p = parseKey(key);
     var cls = state.meta.class;
     var guide = [];
+    var homes = (wk.homeLink || []).slice();
     WEEK_DAYS.forEach(function (day) {
       var acts = wk.days[day] || [];
       if (!acts.length) return;
       var titles = acts.map(function (a) { return '‘' + a.title + '’'; }).join(', ');
-      guide.push(day + '요일에는 ' + titles + ' 놀이를 했어요. ' + acts[0].detail);
+      var details = acts.filter(function (a) { return a.detail; }).map(function (a) { return a.detail; });
+      guide.push(day + '요일에는 ' + titles + ' 놀이를 했어요.' + (details.length ? ' ' + details.join(' ') : ''));
+      /* 활동마다 적어 둔 가정 연계 한 줄도 알림장 가정 연계 안내로 모은다 */
+      acts.forEach(function (a) {
+        if (a.home && homes.indexOf(a.home) < 0) homes.push(a.home);
+      });
     });
     var opening = cls.name + ' 학부모님, 안녕하세요. 이번 주(' + p.month + '월 ' + p.week + '주) 우리 아이들은 ‘'
       + wk.topic + '’' + josa(wk.topic, '을/를') + ' 주제로 신나게 놀이했습니다. 아이들의 하루를 따뜻한 마음으로 담아 전해 드립니다.';
-    return { opening: opening, guide: guide, homeLink: wk.homeLink.slice() };
+    return { opening: opening, guide: guide, homeLink: homes };
   }
 
   function linkWeekToNotice(key) {
+    var wk0 = ensureWeek(key);
+    if (!countWeekActs(key) && !(wk0.homeLink || []).length) {
+      toast('이번 주 놀이 활동을 먼저 추가해 주세요', 'warn');
+      return;
+    }
     var gen = generateNotice(key);
+    var wk = state.weekly[key];
+    var source = { acts: countWeekActs(key), home: (wk.homeLink || []).length, weekUpdatedAt: wk.updatedAt || '' };
     var existing = noticeFor(key);
     if (!existing) {
       var children = {};
@@ -170,7 +201,7 @@
       });
       existing = {
         id: uid('n-'), weekKey: key, date: todayStr(), status: 'draft',
-        opening: gen.opening, guide: gen.guide, homeLink: gen.homeLink,
+        opening: gen.opening, guide: gen.guide, homeLink: gen.homeLink, source: source,
         children: children, updatedAt: nowISO()
       };
       state.notices.push(existing);
@@ -180,11 +211,13 @@
       existing.opening = gen.opening;
       existing.guide = gen.guide;
       existing.homeLink = gen.homeLink;
+      existing.source = source;
       existing.updatedAt = nowISO();
       save();
       toast('알림장 문장을 주간계획안 기준으로 다시 생성했습니다');
     }
-    location.hash = '#/notice';
+    if (location.hash === '#/notice') route();
+    else location.hash = '#/notice';
   }
   function countWeekActs(key) {
     var w = state.weekly[key];
@@ -307,7 +340,7 @@
       return '<option value="' + d + '"' + (d === day ? ' selected' : '') + '>' + d + '요일</option>';
     }).join('');
     var body = '<form id="act-form" autocomplete="off">'
-      + '<input type="hidden" name="id" value="' + (act ? esc(act.id) : '') + '">'
+      + '<input type="hidden" name="actId" value="' + (act ? esc(act.id) : '') + '">'
       + '<div class="grid g2"><div class="field"><label>요일</label><select name="day">' + dayOpts + '</select></div>'
       + '<div class="field"><label>누리과정 영역</label><select name="area">' + areaOpts + '</select></div></div>'
       + '<div class="field"><label>놀이 활동명</label><input type="text" name="title" required maxlength="40" value="' + (act ? esc(act.title) : '') + '" placeholder="예: 공룡 발자국 찾기"></div>'
@@ -317,7 +350,7 @@
       + '</form>';
     var foot = (act ? '<button class="btn btn-ghost" data-action="act-delete" data-id="' + esc(act.id) + '">삭제</button>' : '')
       + '<button class="btn btn-outline" data-action="close-modal">취소</button>'
-      + '<button class="btn btn-primary" type="submit" form="act-form">저장</button>';
+      + '<button class="btn btn-primary" type="submit" form="act-form" data-act-save="1">저장</button>';
     openModal({
       title: act ? '놀이 활동 수정' : '놀이 활동 추가',
       sub: parseKey(key).month + '월 ' + parseKey(key).week + '주 · 주간계획안',
@@ -495,6 +528,13 @@
     var wk = ensureWeek(key);
     var p = parseKey(key);
     var mp = monthPlan(p.month);
+    var wd = weekDates(key);
+    var todayIso = todayStr();
+    var months = Object.keys(ANNUAL).map(Number).sort(function (a, b) { return a - b; });
+    var monthSel = '<select class="week-month" data-action="week-month" aria-label="주간계획안 월 선택">'
+      + months.map(function (mm) {
+        return '<option value="' + mm + '"' + (mm === p.month ? ' selected' : '') + '>' + mm + '월</option>';
+      }).join('') + '</select>';
     var stripe = (mp ? mp.weeks : []).map(function (w) {
       var k = weekKey(p.year, p.month, w.no);
       var has = state.weekly[k] ? countWeekActs(k) : 0;
@@ -518,9 +558,9 @@
           + areaTag(a.area)
           + '</button>';
       }).join('');
-      var isToday = key === currentKey() && WEEK_DAYS[new Date().getDay() - 1] === d;
+      var isToday = wd['iso' + d] === todayIso;
       return '<div class="day-col' + (isToday ? ' is-today' : '') + '">'
-        + '<div class="day-head"><b>' + d + '요일</b><span>' + (key === '2026-11-W4' ? (DAY_DATES[d] || '') : '') + '</span></div>'
+        + '<div class="day-head"><b>' + d + '요일</b><span>' + (wd[d] || '') + '</span></div>'
         + acts
         + '<button class="add-act" data-action="act-add" data-day="' + d + '">+ 활동 추가</button>'
         + '</div>';
@@ -538,7 +578,23 @@
         + '<button class="btn btn-ghost btn-sm" data-action="home-del" data-i="' + i + '">삭제</button></li>';
     }).join('') + '</ul>' : '<div class="empty"><strong>가정 연계 안내가 없습니다</strong>아래에서 한 줄씩 추가해 보세요.</div>';
 
-    var linkedGuide = state.notices.some(function (n) { return n.weekKey === key; });
+    var linkedNotice = noticeFor(key);
+    var linkedGuide = !!linkedNotice;
+    var actCount = countWeekActs(key);
+    var stale = !linkedNotice || noticeStale(linkedNotice, key);
+    var statusPill = !linkedGuide
+      ? '<span class="pill pill-amber">아직 없음</span>'
+      : (stale ? '<span class="pill pill-amber">다시 생성 필요</span>' : '<span class="pill pill-sage">최신 반영됨</span>');
+    var statusText;
+    if (!linkedGuide) {
+      statusText = '이번 주 활동 ' + actCount + '개와 가정 연계 안내 ' + wk.homeLink.length + '개를 학부모 눈높이의 따뜻한 문장으로 바꿔 알림장 초안에 넣습니다.';
+    } else if (!linkedNotice.source) {
+      statusText = '알림장 초안이 예전에 만들어졌습니다. ‘문장 다시 생성하기’를 누르면 이번 주 활동 ' + actCount + '개가 그대로 반영됩니다.';
+    } else if (stale) {
+      statusText = '주간계획안이 바뀌었습니다(현재 활동 ' + actCount + '개 · 가정 연계 ' + wk.homeLink.length + '개). ‘문장 다시 생성하기’를 누르면 알림장이 지금 내용으로 갱신됩니다.';
+    } else {
+      statusText = '이번 주 활동 ' + actCount + '개와 가정 연계 ' + wk.homeLink.length + '개가 알림장 초안에 그대로 들어가 있습니다.';
+    }
 
     return ''
       + '<div class="linked-bar"><span class="lb-icon">↳</span>'
@@ -546,7 +602,7 @@
       + '<div><dt>주간 주제</dt><dd>' + esc(wk.topic) + '</dd></div>'
       + '<div><dt>주간 목표</dt><dd style="font-weight:500">' + esc(wk.goal) + '</dd></div></dl>'
       + '<span class="pill pill-sage" style="margin-left:auto">자동 연결됨</span></div>'
-      + '<div class="week-strip">' + stripe + '</div>'
+      + '<div class="week-strip">' + monthSel + stripe + '</div>'
       + '<div class="section-head"><div><h2>요일별 놀이 활동</h2><p>활동을 누르면 수정할 수 있고, 추가한 활동은 알림장 문장으로 그대로 이어집니다.</p></div>'
       + '<div class="row"><button class="btn btn-outline btn-sm" data-action="go" data-route="observe">관찰일지 쓰기</button>'
       + '<button class="btn btn-amber" data-action="link-notice">알림장으로 연동하기</button></div></div>'
@@ -558,9 +614,11 @@
       + '<div class="row" style="margin-top:12px"><input type="text" id="home-input" placeholder="가정에서 함께할 한 줄을 적어 주세요" style="flex:1;min-width:180px">'
       + '<button class="btn btn-outline btn-sm" data-action="home-add">추가</button></div></div>'
       + '<div class="card card-pad"><div class="spread" style="margin-bottom:10px"><span class="today-title">알림장 연동 상태</span>'
-      + (linkedGuide ? '<span class="pill pill-sage">초안 있음</span>' : '<span class="pill pill-amber">아직 없음</span>') + '</div>'
-      + '<p class="hint">‘알림장으로 연동하기’를 누르면 이번 주 활동 ' + countWeekActs(key) + '개와 가정 연계 안내가 학부모 눈높이의 따뜻한 문장으로 바뀌어 알림장 초안에 들어갑니다. 원아별 전달사항은 알림장 화면에서 채울 수 있어요.</p>'
-      + '<button class="btn btn-primary btn-sm" data-action="link-notice" style="margin-top:12px">' + (linkedGuide ? '문장 다시 생성하기' : '알림장 초안 만들기') + '</button></div>'
+      + statusPill + '</div>'
+      + '<p class="hint">' + esc(statusText) + '</p>'
+      + '<button class="btn btn-primary btn-sm" ' + (stale
+        ? 'data-action="link-notice" style="margin-top:12px">' + (linkedGuide ? '문장 다시 생성하기' : '알림장 초안 만들기')
+        : 'data-action="go" data-route="notice" style="margin-top:12px">알림장 열기') + '</button></div>'
       + '</div>';
   };
 
@@ -594,8 +652,10 @@
       + '<div class="split"><div>'
       + '<div class="card card-pad">'
       + '<div class="spread" style="margin-bottom:4px"><div class="row">' + linkedFrom
-      + '<span class="pill ' + (n.status === 'sent' ? 'pill-sage' : 'pill-amber') + '">' + (n.status === 'sent' ? '학부모 발송 완료' : '초안') + '</span></div>'
+      + '<span class="pill ' + (n.status === 'sent' ? 'pill-sage' : 'pill-amber') + '">' + (n.status === 'sent' ? '학부모 발송 완료' : '초안') + '</span>'
+      + '<span class="pill pill-line">활동 ' + countWeekActs(key) + '개 반영</span></div>'
       + '<span class="hint">' + fmtDate(n.date) + ' · ' + esc(state.meta.class.name) + '</span></div>'
+      + (noticeStale(n, key) ? '<p class="hint" style="margin:0 0 10px;color:#8E5F14">주간계획안이 이 초안 이후에 바뀌었습니다. 아래 <b>문장 다시 생성</b>을 누르면 지금 활동으로 갱신됩니다.</p>' : '')
       + '<div class="field"><label>인사말</label><textarea id="n-opening" rows="2">' + esc(n.opening) + '</textarea></div>'
       + '<div class="field"><label>이번 주 놀이 안내 (주간계획안에서 자동 변환)</label>'
       + '<textarea id="n-guide" rows="10">' + esc((n.guide || []).join('\n\n')) + '</textarea>'
@@ -616,6 +676,16 @@
       + '<p class="hint" style="text-align:center;margin-top:12px">학부모님 스마트폰 화면 미리보기</p></div>'
       + '</div>';
   };
+
+  /* 알림장 초안이 지금 주간계획안과 다른 상태인지(다시 생성 필요) */
+  function noticeStale(n, key) {
+    if (!n) return false;
+    var wk = state.weekly[key];
+    if (!wk) return false;
+    var src = n.source;
+    if (!src) return true;
+    return src.weekUpdatedAt !== (wk.updatedAt || '') || src.acts !== countWeekActs(key) || src.home !== (wk.homeLink || []).length;
+  }
 
   function opt(list, cur) {
     return list.map(function (v) { return '<option value="' + esc(v) + '"' + (v === cur ? ' selected' : '') + '>' + esc(v) + '</option>'; }).join('');
@@ -664,10 +734,10 @@
       (wk.days[d] || []).forEach(function (a) { actList.push({ day: d, a: a }); });
     });
     var actOpts = actList.map(function (x) {
-      return '<option value="' + esc(x.a.title) + '">' + x.day + ' · ' + esc(x.a.title) + ' (' + esc(x.a.area) + ')</option>';
+      return '<option value="' + esc(x.a.id) + '">' + x.day + ' · ' + esc(x.a.title) + ' (' + esc(x.a.area) + ')</option>';
     }).join('');
     var actChips = actList.map(function (x) {
-      return '<button type="button" class="pill pill-line" data-action="pick-activity" data-title="' + esc(x.a.title) + '" style="cursor:pointer">' + x.day + ' ' + esc(x.a.title) + '</button>';
+      return '<button type="button" class="pill pill-line" data-action="pick-activity" data-id="' + esc(x.a.id) + '" style="cursor:pointer">' + x.day + ' ' + esc(x.a.title) + '</button>';
     }).join('');
 
     var areaToggles = AREAS.map(function (a) {
@@ -867,13 +937,17 @@
     if (a === 'home-add') {
       var input = $('#home-input');
       if (!input || !input.value.trim()) { toast('가정 연계 안내를 먼저 적어 주세요', 'warn'); return; }
-      ensureWeek(currentKey()).homeLink.push(input.value.trim());
+      var wkHome = ensureWeek(currentKey());
+      wkHome.homeLink.push(input.value.trim());
+      wkHome.updatedAt = nowISO();
       save(); route(); toast('가정 연계 안내를 추가했습니다');
       return;
     }
     if (a === 'home-del') {
       var idx = Number(t.getAttribute('data-i'));
-      ensureWeek(currentKey()).homeLink.splice(idx, 1);
+      var wkHome2 = ensureWeek(currentKey());
+      wkHome2.homeLink.splice(idx, 1);
+      wkHome2.updatedAt = nowISO();
       save(); route(); toast('삭제했습니다');
       return;
     }
@@ -881,7 +955,14 @@
       var id = t.getAttribute('data-id');
       var day = ui.day;
       var wk = ensureWeek(currentKey());
+      if (!wk.days[day]) {
+        WEEK_DAYS.some(function (d) {
+          if ((wk.days[d] || []).some(function (x) { return x.id === id; })) { day = d; return true; }
+          return false;
+        });
+      }
       wk.days[day] = (wk.days[day] || []).filter(function (x) { return x.id !== id; });
+      wk.updatedAt = nowISO();
       save(); closeModal(); route(); toast('활동을 삭제했습니다');
       return;
     }
@@ -901,7 +982,7 @@
     }
     if (a === 'pick-activity') {
       var s = $('#obs-activity');
-      if (s) { s.value = t.getAttribute('data-title'); }
+      if (s) { s.value = t.getAttribute('data-id'); }
       var cs = $('#obs-custom'); if (cs) cs.value = '';
       $$('[data-action="pick-activity"]').forEach(function (b) { b.classList.remove('pill-sage'); b.classList.add('pill-line'); });
       t.classList.remove('pill-line');
@@ -972,6 +1053,10 @@
   });
   document.addEventListener('change', function (e) {
     var t = e.target;
+    if (t.getAttribute && t.getAttribute('data-action') === 'week-month') {
+      setCurrentWeek(Number(t.value), 1);
+      return;
+    }
     if (t.hasAttribute && t.hasAttribute('data-child') && t.hasAttribute('data-field')) {
       var n = noticeFor(currentKey());
       if (!n) return;
@@ -984,10 +1069,14 @@
 
   document.addEventListener('submit', function (e) {
     var f = e.target;
-    if (f.id === 'act-form') {
+    if (!f || f.tagName !== 'FORM') return;
+    /* 주의: 폼 안에 name="id" 칸이 있으면 HTMLFormElement는 [OverrideBuiltins] 때문에
+       f.id가 'id' 칸 엘리먼트를 돌려준다. 그래서 폼 id는 반드시 getAttribute로 읽는다. */
+    var formId = f.getAttribute('id');
+    if (formId === 'act-form') {
       e.preventDefault();
       var fd = new FormData(f);
-      var id = fd.get('id');
+      var id = fd.get('actId');
       var day = fd.get('day');
       var key = currentKey();
       var wk = ensureWeek(key);
@@ -998,7 +1087,7 @@
         detail: String(fd.get('detail') || '').trim(),
         home: String(fd.get('home') || '').trim()
       };
-      if (!item.title) return;
+      if (!item.title) { toast('놀이 활동명을 적어 주세요', 'warn'); return; }
       var prevDay = ui.day;
       if (prevDay && prevDay !== day) {
         wk.days[prevDay] = (wk.days[prevDay] || []).filter(function (x) { return x.id !== item.id; });
@@ -1006,22 +1095,28 @@
       wk.days[day] = wk.days[day] || [];
       var at = wk.days[day].map(function (x) { return x.id; }).indexOf(item.id);
       if (at >= 0) wk.days[day][at] = item; else wk.days[day].push(item);
-      save(); closeModal(); route(); toast('놀이 활동을 저장했습니다');
+      wk.updatedAt = nowISO();
+      save(); closeModal(); route(); toast('놀이 활동을 저장했습니다 · 알림장 연동 상태가 바뀌었습니다');
       return;
     }
-    if (f.id === 'obs-form') {
+    if (formId === 'obs-form') {
       e.preventDefault();
       var fd2 = new FormData(f);
       var actSel = String(fd2.get('activity') || '');
       var custom = String(fd2.get('activityCustom') || '').trim();
-      var activity = custom || (actSel === '__custom' ? '' : actSel);
+      var wkNow = ensureWeek(currentKey());
+      var picked = null;
+      WEEK_DAYS.forEach(function (d) {
+        (wkNow.days[d] || []).forEach(function (a2) { if (a2.id === actSel) picked = a2; });
+      });
+      var activity = custom || (picked ? picked.title : (actSel === '__custom' ? '' : actSel));
       if (!activity) { toast('놀이 활동을 고르거나 직접 입력해 주세요', 'warn'); return; }
       if (!ui.obsAreas.length) { toast('누리과정 영역을 하나 이상 태그해 주세요', 'warn'); return; }
       var content = String(fd2.get('content') || '').trim();
       if (!content) { toast('관찰 내용을 적어 주세요', 'warn'); return; }
       state.observations.push({
         id: uid('o-'), childId: String(fd2.get('childId')), weekKey: currentKey(),
-        activity: activity, areas: ui.obsAreas.slice(), content: content,
+        activityId: picked ? picked.id : '', activity: activity, areas: ui.obsAreas.slice(), content: content,
         date: String(fd2.get('date') || todayStr())
       });
       save();
@@ -1037,6 +1132,15 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !$('#overlay').hidden) closeModal();
+    if (e.key === 'Enter' && e.target && e.target.id === 'home-input') {
+      e.preventDefault();
+      var input = $('#home-input');
+      if (!input || !input.value.trim()) return;
+      var wkHome3 = ensureWeek(currentKey());
+      wkHome3.homeLink.push(input.value.trim());
+      wkHome3.updatedAt = nowISO();
+      save(); route(); toast('가정 연계 안내를 추가했습니다');
+    }
   });
 
   window.addEventListener('hashchange', route);

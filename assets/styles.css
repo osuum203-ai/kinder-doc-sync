@@ -303,7 +303,11 @@ input,select,textarea{font-family:inherit;font-size:14px;color:var(--ink)}
 .linked-bar dt{font-size:10px;letter-spacing:.09em;color:var(--sage);font-weight:650;text-transform:uppercase}
 .linked-bar dd{margin:1px 0 0;font-size:13px;font-weight:600;color:var(--sage-deep)}
 
-.week-strip{display:flex;gap:6px;margin:16px 0 4px;flex-wrap:wrap}
+.week-strip{display:flex;gap:6px;margin:16px 0 4px;flex-wrap:wrap;align-items:center}
+.week-month{
+  width:auto;font-family:inherit;font-size:12px;font-weight:650;color:var(--ink);
+  padding:5px 26px 5px 10px;border-radius:8px;border:1px solid var(--line);background-color:#FCFBF8;
+}
 .ws-item{
   padding:6px 11px;border-radius:8px;font-size:12px;font-weight:600;color:var(--muted);
   border:1px solid transparent;display:inline-flex;gap:6px;align-items:center;
