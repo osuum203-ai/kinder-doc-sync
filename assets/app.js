@@ -162,12 +162,32 @@
   }
 
   /* ---------------- 서류 → 서류 변환 ---------------- */
+  function weekHomeItems(key) {
+    var wk = ensureWeek(key);
+    var homes = (wk.homeLink || []).slice();
+    WEEK_DAYS.forEach(function (d) {
+      (wk.days[d] || []).forEach(function (a) {
+        if (a.home && homes.indexOf(a.home) < 0) homes.push(a.home);
+      });
+    });
+    return homes;
+  }
+  function countActivityHomes(key) {
+    var wk = state.weekly[key];
+    if (!wk) return 0;
+    var n = 0;
+    WEEK_DAYS.forEach(function (d) {
+      (wk.days[d] || []).forEach(function (a) { if (a.home) n++; });
+    });
+    return n;
+  }
+
   function generateNotice(key) {
     var wk = ensureWeek(key);
     var p = parseKey(key);
     var cls = state.meta.class;
     var guide = [];
-    var homes = (wk.homeLink || []).slice();
+    var homes = weekHomeItems(key);
     WEEK_DAYS.forEach(function (day) {
       var acts = wk.days[day] || [];
       if (!acts.length) return;
@@ -175,10 +195,6 @@
       var details = acts.filter(function (a) { return a.detail; }).map(function (a) { return a.detail; });
       var endsWithPlay = acts.every(function (a) { return /놀이$/.test(a.title); });
       guide.push(day + '요일에는 ' + titles + (endsWithPlay ? ' 활동을 했어요.' : ' 놀이를 했어요.') + (details.length ? ' ' + details.join(' ') : ''));
-      /* 활동마다 적어 둔 가정 연계 한 줄도 알림장 가정 연계 안내로 모은다 */
-      acts.forEach(function (a) {
-        if (a.home && homes.indexOf(a.home) < 0) homes.push(a.home);
-      });
     });
     var opening = cls.name + ' 학부모님, 안녕하세요. 이번 주(' + p.month + '월 ' + p.week + '주) 우리 아이들은 ‘'
       + wk.topic + '’' + josa(wk.topic, '을/를') + ' 주제로 신나게 놀이했습니다. 아이들의 하루를 따뜻한 마음으로 담아 전해 드립니다.';
@@ -187,13 +203,13 @@
 
   function linkWeekToNotice(key) {
     var wk0 = ensureWeek(key);
-    if (!countWeekActs(key) && !(wk0.homeLink || []).length) {
+    if (!countWeekActs(key) && !weekHomeItems(key).length) {
       toast('이번 주 놀이 활동을 먼저 추가해 주세요', 'warn');
       return;
     }
     var gen = generateNotice(key);
     var wk = state.weekly[key];
-    var source = { acts: countWeekActs(key), home: (wk.homeLink || []).length, weekUpdatedAt: wk.updatedAt || '' };
+    var source = { acts: countWeekActs(key), home: weekHomeItems(key).length, weekUpdatedAt: wk.updatedAt || '' };
     var existing = noticeFor(key);
     if (!existing) {
       var children = {};
@@ -587,14 +603,17 @@
       ? '<span class="pill pill-amber">아직 없음</span>'
       : (stale ? '<span class="pill pill-amber">다시 생성 필요</span>' : '<span class="pill pill-sage">최신 반영됨</span>');
     var statusText;
+    var homeCount = weekHomeItems(key).length;
+    var actHomeCount = countActivityHomes(key);
+    var homeLabel = homeCount ? ('가정 연계 안내 ' + homeCount + '개' + (actHomeCount ? ' (활동별 ' + actHomeCount + '개 포함)' : '')) : '가정 연계 안내';
     if (!linkedGuide) {
-      statusText = '이번 주 활동 ' + actCount + '개와 가정 연계 안내 ' + wk.homeLink.length + '개를 학부모 눈높이의 따뜻한 문장으로 바꿔 알림장 초안에 넣습니다.';
+      statusText = '이번 주 활동 ' + actCount + '개와 ' + homeLabel + '를 학부모 눈높이의 따뜻한 문장으로 바꿔 알림장 초안에 넣습니다.';
     } else if (!linkedNotice.source) {
       statusText = '알림장 초안이 예전에 만들어졌습니다. ‘문장 다시 생성하기’를 누르면 이번 주 활동 ' + actCount + '개가 그대로 반영됩니다.';
     } else if (stale) {
-      statusText = '주간계획안이 바뀌었습니다(현재 활동 ' + actCount + '개 · 가정 연계 ' + wk.homeLink.length + '개). ‘문장 다시 생성하기’를 누르면 알림장이 지금 내용으로 갱신됩니다.';
+      statusText = '주간계획안이 바뀌었습니다(현재 활동 ' + actCount + '개 · ' + homeLabel + '). ‘문장 다시 생성하기’를 누르면 알림장이 지금 내용으로 갱신됩니다.';
     } else {
-      statusText = '이번 주 활동 ' + actCount + '개와 가정 연계 ' + wk.homeLink.length + '개가 알림장 초안에 그대로 들어가 있습니다.';
+      statusText = '이번 주 활동 ' + actCount + '개와 ' + homeLabel + '가 알림장 초안에 그대로 들어가 있습니다.';
     }
 
     return ''
@@ -613,7 +632,8 @@
       + '<div class="card card-pad"><div class="spread" style="margin-bottom:10px"><span class="today-title">가정 연계 안내</span>'
       + '<span class="pill pill-line">' + wk.homeLink.length + '개</span></div>' + homes
       + '<div class="row" style="margin-top:12px"><input type="text" id="home-input" placeholder="가정에서 함께할 한 줄을 적어 주세요" style="flex:1;min-width:180px">'
-      + '<button class="btn btn-outline btn-sm" data-action="home-add">추가</button></div></div>'
+      + '<button class="btn btn-outline btn-sm" data-action="home-add">추가</button></div>'
+      + (countActivityHomes(key) ? '<p class="hint">활동마다 적어 둔 가정 연계 한 줄 ' + countActivityHomes(key) + '개도 알림장에 함께 들어갑니다.</p>' : '') + '</div>'
       + '<div class="card card-pad"><div class="spread" style="margin-bottom:10px"><span class="today-title">알림장 연동 상태</span>'
       + statusPill + '</div>'
       + '<p class="hint">' + esc(statusText) + '</p>'
@@ -685,7 +705,7 @@
     if (!wk) return false;
     var src = n.source;
     if (!src) return true;
-    return src.weekUpdatedAt !== (wk.updatedAt || '') || src.acts !== countWeekActs(key) || src.home !== (wk.homeLink || []).length;
+    return src.weekUpdatedAt !== (wk.updatedAt || '') || src.acts !== countWeekActs(key) || src.home !== weekHomeItems(key).length;
   }
 
   function opt(list, cur) {
