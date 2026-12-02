@@ -677,7 +677,9 @@
       + '<span class="pill ' + (n.status === 'sent' ? 'pill-sage' : 'pill-amber') + '">' + (n.status === 'sent' ? '학부모 발송 완료' : '초안') + '</span>'
       + '<span class="pill pill-line">활동 ' + countWeekActs(key) + '개 반영</span></div>'
       + '<span class="hint">' + fmtDate(n.date) + ' · ' + esc(state.meta.class.name) + '</span></div>'
-      + (noticeStale(n, key) ? '<p class="hint" style="margin:0 0 10px;color:#8E5F14">주간계획안이 이 초안 이후에 바뀌었습니다. 아래 <b>문장 다시 생성</b>을 누르면 지금 활동으로 갱신됩니다.</p>' : '')
+      + (noticeStale(n, key) ? '<p class="hint" style="margin:0 0 10px;color:#8E5F14">' + (n.source
+        ? '주간계획안이 이 초안 이후에 바뀌었습니다. 아래 <b>문장 다시 생성</b>을 누르면 지금 활동으로 갱신됩니다.'
+        : '이 초안은 주간계획안과의 연결 기록이 없습니다. <b>문장 다시 생성</b>을 누르면 지금 활동으로 맞춰집니다.') + '</p>' : '')
       + '<div class="field"><label>인사말</label><textarea id="n-opening" rows="2">' + esc(n.opening) + '</textarea></div>'
       + '<div class="field"><label>이번 주 놀이 안내 (주간계획안에서 자동 변환)</label>'
       + '<textarea id="n-guide" rows="10">' + esc((n.guide || []).join('\n\n')) + '</textarea>'
