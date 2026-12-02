@@ -202,7 +202,7 @@
   }
 
   function linkWeekToNotice(key) {
-    var wk0 = ensureWeek(key);
+    ensureWeek(key);
     if (!countWeekActs(key) && !weekHomeItems(key).length) {
       toast('이번 주 놀이 활동을 먼저 추가해 주세요', 'warn');
       return;
@@ -368,7 +368,7 @@
       + '</form>';
     var foot = (act ? '<button class="btn btn-ghost" data-action="act-delete" data-id="' + esc(act.id) + '">삭제</button>' : '')
       + '<button class="btn btn-outline" data-action="close-modal">취소</button>'
-      + '<button class="btn btn-primary" type="submit" form="act-form" data-act-save="1">저장</button>';
+      + '<button class="btn btn-primary" type="submit" form="act-form">저장</button>';
     openModal({
       title: act ? '놀이 활동 수정' : '놀이 활동 추가',
       sub: parseKey(key).month + '월 ' + parseKey(key).week + '주 · 주간계획안',
