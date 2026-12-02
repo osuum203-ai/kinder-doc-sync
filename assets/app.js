@@ -283,7 +283,8 @@
       if (!items.length) {
         text = a.id + ' 영역의 관찰 기록은 아직 없습니다. 다음 주 ' + a.id + ' 영역이 드러나는 놀이에서 이 아이의 모습을 한 번 관찰해 보세요.';
       } else {
-        text = acts.slice(0, 3).join(', ') + ' 놀이에서 ' + items.length + '건의 관찰이 기록되었습니다. '
+        var actNames = acts.slice(0, 3).map(function (t) { return '‘' + t + '’'; }).join(', ');
+        text = actNames + ' 활동에서 ' + items.length + '건의 관찰이 기록되었습니다. '
           + a.id + ' 영역에서 ' + strength[a.id] + ' 모습이 보입니다.';
       }
       return {
